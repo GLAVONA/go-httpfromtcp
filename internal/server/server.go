@@ -5,6 +5,8 @@ import (
 	"log"
 	"net"
 	"sync/atomic"
+
+	"github.com/glavona/httpfromtcp/internal/response"
 )
 
 type Server struct {
@@ -42,12 +44,13 @@ func (s *Server) listen() {
 func (s *Server) handle(conn net.Conn) {
 	defer conn.Close()
 
-	response := `HTTP/1.1 200 OK
-Content-Type: text/plain
-Content-Length: 13
+	response.WriteStatusLine(conn, response.StatusCode200)
+	err := response.WriteHeaders(conn, response.GetDefaultHeaders(0))
 
-Hello World!`
-	conn.Write([]byte(response))
+	if err != nil {
+		log.Println(err)
+	}
+
 }
 
 func (s *Server) Close() error {

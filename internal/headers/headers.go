@@ -15,6 +15,16 @@ func NewHeaders() Headers {
 const validSpecialChars = "!#$%&'*+-.^_`|~"
 const crlf = "\r\n"
 
+func (h Headers) Set(key, newVal string) {
+	trimmedKey := strings.TrimSpace(key)
+	val, ok := h[trimmedKey]
+	if ok {
+		newVal = strings.Join([]string{val, newVal}, ", ")
+	}
+
+	h[trimmedKey] = newVal
+}
+
 func (h Headers) Get(key string) string {
 	return h[strings.ToLower((key))]
 }
