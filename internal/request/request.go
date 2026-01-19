@@ -8,6 +8,7 @@ import (
 
 type Request struct {
 	RequestLine RequestLine
+	state       parserState
 }
 
 type RequestLine struct {
@@ -16,40 +17,94 @@ type RequestLine struct {
 	Method        string
 }
 
+type parserState string
+
+const crlf = "\r\n"
+const bufferSize = 1024
+
+const (
+	StateInit parserState = "init"
+	StateDone parserState = "done"
+)
+
+func (r *Request) parse(data []byte) (int, error) {
+	r.state = StateInit
+	rl, n, err := parseRequestLine(data)
+
+	if err != nil {
+		return 0, err
+	}
+
+	if n == 0 {
+		return 0, nil
+	}
+
+	r.RequestLine = *rl
+
+	r.state = StateDone
+	return n, nil
+}
+
 func newRequest() *Request {
 	return &Request{}
 }
 
 func RequestFromReader(reader io.Reader) (*Request, error) {
-	request := newRequest()
-	data, err := io.ReadAll(reader)
+	req := newRequest()
+	data := make([]byte, bufferSize)
+	bufLen := 0
 
-	if err != nil {
-		return nil, err
+	for req.state != StateDone {
+		r, err := reader.Read(data[bufLen:])
+		if err != nil {
+			if errors.Is(io.EOF, err) {
+
+				req.state = StateDone
+			} else {
+				return nil, err
+			}
+		}
+
+		if r == 0 {
+			continue
+		}
+
+		bufLen += r
+
+		n, err := req.parse(data[:bufLen])
+
+		if err != nil {
+			return nil, err
+		}
+
+		if n == 0 {
+			continue
+		}
+
+		copy(data, data[n:])
+
+		bufLen -= n
 	}
 
-	rl, err := parseRequestLine(data)
-
-	if err != nil {
-		return nil, err
-	}
-
-	request.RequestLine = *rl
-
-	return request, nil
+	return req, nil
 }
 
-func parseRequestLine(data []byte) (*RequestLine, error) {
-	i := strings.Index(string(data), "\r\n")
+func parseRequestLine(data []byte) (*RequestLine, int, error) {
+	i := strings.Index(string(data), crlf)
+
+	if i == -1 {
+		return nil, 0, nil
+	}
+
 	line := string(data[:i])
 	components := strings.Split(line, " ")
 
-	if len(components) < 3 {
-		return nil, errors.New("Not enough req line components")
+	if len(components) != 3 {
+		return nil, 0, errors.New("Wrong amount of req line components")
 	}
 
 	if !isAllUpper(components[0]) {
-		return nil, errors.New("Method not all uppercase")
+		return nil, 0, errors.New("Method not all uppercase")
 	}
 
 	rl := RequestLine{}
@@ -58,7 +113,7 @@ func parseRequestLine(data []byte) (*RequestLine, error) {
 	rl.RequestTarget = components[1]
 	rl.HttpVersion = strings.TrimPrefix(components[2], "HTTP/")
 
-	return &rl, nil
+	return &rl, i, nil
 }
 
 func isAllUpper(s string) bool {

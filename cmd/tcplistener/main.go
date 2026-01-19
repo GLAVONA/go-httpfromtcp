@@ -1,51 +1,12 @@
 package main
 
 import (
-	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net"
-	"strings"
+
+	"github.com/glavona/httpfromtcp/internal/request"
 )
-
-func getLinesChannel(f io.ReadCloser) <-chan string {
-	linesCh := make(chan string)
-
-	go func() {
-		currLine := ""
-		defer f.Close()
-		defer close(linesCh)
-
-		for {
-			data := make([]byte, 8)
-			n, err := f.Read(data)
-
-			if err != nil {
-				if currLine != "" {
-					linesCh <- currLine
-				}
-
-				if errors.Is(err, io.EOF) {
-					break
-				}
-				fmt.Printf("error: %s\n", err.Error())
-				return
-			}
-
-			str := string(data[:n])
-			parts := strings.Split(str, "\n")
-			for i := 0; i < len(parts)-1; i++ {
-				linesCh <- fmt.Sprintf("%s%s", currLine, parts[i])
-				currLine = ""
-			}
-			currLine += parts[len(parts)-1]
-		}
-
-	}()
-
-	return linesCh
-}
 
 const port string = ":42069"
 
@@ -61,15 +22,21 @@ func main() {
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
-			log.Fatalf("error: %s\n", err.Error())
+			log.Printf("error: %s\n", err.Error())
+			continue
 		}
 		fmt.Println("Accepted connection from", conn.RemoteAddr())
 
-		linesChan := getLinesChannel(conn)
+		req, err := request.RequestFromReader(conn)
 
-		for line := range linesChan {
-			fmt.Println(line)
+		if err != nil {
+			log.Fatalf("error: %s\n", err.Error())
 		}
+		fmt.Printf("Request line:\n- Method: %s\n- Target: %s\n- Version: %s\n",
+			req.RequestLine.Method,
+			req.RequestLine.RequestTarget,
+			req.RequestLine.HttpVersion)
+
 		fmt.Println("Connection to ", conn.RemoteAddr(), "closed")
 	}
 
