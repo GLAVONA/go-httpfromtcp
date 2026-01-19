@@ -36,6 +36,12 @@ func main() {
 			req.RequestLine.Method,
 			req.RequestLine.RequestTarget,
 			req.RequestLine.HttpVersion)
+		fmt.Println("Headers:")
+		for key, value := range req.Headers {
+			fmt.Printf("- %s: %s\n", key, value)
+		}
+		fmt.Println("Body:")
+		fmt.Println(string(req.Body))
 
 		fmt.Println("Connection to ", conn.RemoteAddr(), "closed")
 	}

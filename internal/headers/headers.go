@@ -15,6 +15,10 @@ func NewHeaders() Headers {
 const validSpecialChars = "!#$%&'*+-.^_`|~"
 const crlf = "\r\n"
 
+func (h Headers) Get(key string) string {
+	return h[strings.ToLower((key))]
+}
+
 func (h Headers) Parse(data []byte) (n int, done bool, err error) {
 	strData := string(data)
 	n = strings.Index(strData, crlf)

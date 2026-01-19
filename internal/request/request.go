@@ -3,6 +3,7 @@ package request
 import (
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/glavona/httpfromtcp/internal/headers"
@@ -11,6 +12,7 @@ import (
 type Request struct {
 	RequestLine RequestLine
 	Headers     headers.Headers
+	Body        []byte
 	state       parserState
 }
 
@@ -29,6 +31,7 @@ const (
 	StateInit           parserState = "init"
 	StateDone           parserState = "done"
 	StateParsingHeaders parserState = "parsingHeaders"
+	StateParsingBody    parserState = "parsingBody"
 )
 
 func (r *Request) parse(data []byte) (int, error) {
@@ -76,9 +79,29 @@ func (r *Request) parse(data []byte) (int, error) {
 				parsed += n
 
 				if done {
+					r.state = StateParsingBody
+				}
+			}
+
+		case StateParsingBody:
+			{
+				contentLengthStr := r.Headers.Get("Content-Length")
+				if contentLengthStr == "" {
 					r.state = StateDone
 					return parsed, nil
 				}
+
+				r.Body = append(r.Body, data[parsed:]...)
+				parsed = len(data)
+
+				contentLength, _ := strconv.Atoi(contentLengthStr)
+				if len(r.Body) > contentLength {
+					return parsed, errors.New("Body bigger than content-length")
+				} else if len(r.Body) == contentLength {
+					r.state = StateDone
+				}
+
+				return parsed, nil
 
 			}
 		}
@@ -100,7 +123,16 @@ func RequestFromReader(reader io.Reader) (*Request, error) {
 		r, err := reader.Read(data[bufLen:])
 		if err != nil {
 			if errors.Is(io.EOF, err) {
-
+				// Check if we were expecting more body data
+				if req.state == StateParsingBody {
+					contentLengthStr := req.Headers.Get("Content-Length")
+					if contentLengthStr != "" {
+						contentLength, _ := strconv.Atoi(contentLengthStr)
+						if len(req.Body) < contentLength {
+							return nil, errors.New("connection closed before full body received")
+						}
+					}
+				}
 				req.state = StateDone
 			} else {
 				return nil, err
