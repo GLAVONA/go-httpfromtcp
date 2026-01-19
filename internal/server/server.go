@@ -1,26 +1,37 @@
 package server
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"sync/atomic"
 
+	"github.com/glavona/httpfromtcp/internal/request"
 	"github.com/glavona/httpfromtcp/internal/response"
 )
 
 type Server struct {
 	listener net.Listener
 	closed   atomic.Bool
+	handler  Handler
 }
 
-func Serve(port int) (*Server, error) {
+type Handler func(w io.Writer, req *request.Request) *HandlerError
+
+type HandlerError struct {
+	StatusCode response.StatusCode
+	Message    string
+}
+
+func Serve(port int, handler Handler) (*Server, error) {
 	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
 	if err != nil {
 		return nil, err
 	}
 
-	s := &Server{listener: listener}
+	s := &Server{listener: listener, handler: handler}
 
 	go s.listen()
 
@@ -44,12 +55,32 @@ func (s *Server) listen() {
 func (s *Server) handle(conn net.Conn) {
 	defer conn.Close()
 
-	response.WriteStatusLine(conn, response.StatusCode200)
-	err := response.WriteHeaders(conn, response.GetDefaultHeaders(0))
+	req, err := request.RequestFromReader(conn)
 
 	if err != nil {
-		log.Println(err)
+		fmt.Printf(`error %v`, err)
+
+		return
 	}
+
+	var buf bytes.Buffer
+
+	handlerErr := s.handler(&buf, req)
+
+	if handlerErr != nil {
+		response.WriteStatusLine(conn, handlerErr.StatusCode)
+		body := []byte(handlerErr.Message)
+		headers := response.GetDefaultHeaders(len(body))
+		response.WriteHeaders(conn, headers)
+		conn.Write(body)
+
+		return
+	}
+
+	response.WriteStatusLine(conn, 200)
+	defHeaders := response.GetDefaultHeaders(0)
+	response.WriteHeaders(conn, defHeaders)
+	buf.WriteTo(conn)
 
 }
 
