@@ -4,10 +4,13 @@ import (
 	"errors"
 	"io"
 	"strings"
+
+	"github.com/glavona/httpfromtcp/internal/headers"
 )
 
 type Request struct {
 	RequestLine RequestLine
+	Headers     headers.Headers
 	state       parserState
 }
 
@@ -23,26 +26,64 @@ const crlf = "\r\n"
 const bufferSize = 1024
 
 const (
-	StateInit parserState = "init"
-	StateDone parserState = "done"
+	StateInit           parserState = "init"
+	StateDone           parserState = "done"
+	StateParsingHeaders parserState = "parsingHeaders"
 )
 
 func (r *Request) parse(data []byte) (int, error) {
-	r.state = StateInit
-	rl, n, err := parseRequestLine(data)
+	if r.state == "" {
+		r.state = StateInit
+	}
+	if r.Headers == nil {
+		r.Headers = headers.NewHeaders()
+	}
+	parsed := 0
 
-	if err != nil {
-		return 0, err
+	for {
+		switch r.state {
+		case StateInit:
+			{
+
+				rl, n, err := parseRequestLine(data)
+
+				if err != nil {
+					return 0, err
+				}
+
+				if n == 0 {
+					return 0, nil
+				}
+
+				r.RequestLine = *rl
+
+				r.state = StateParsingHeaders
+
+				parsed = n
+			}
+		case StateParsingHeaders:
+			{
+				n, done, err := r.Headers.Parse(data[parsed:])
+
+				if err != nil {
+					return parsed, err
+				}
+
+				if n == 0 {
+					return parsed, nil
+				}
+
+				parsed += n
+
+				if done {
+					r.state = StateDone
+					return parsed, nil
+				}
+
+			}
+		}
 	}
 
-	if n == 0 {
-		return 0, nil
-	}
-
-	r.RequestLine = *rl
-
-	r.state = StateDone
-	return n, nil
 }
 
 func newRequest() *Request {
@@ -55,6 +96,7 @@ func RequestFromReader(reader io.Reader) (*Request, error) {
 	bufLen := 0
 
 	for req.state != StateDone {
+
 		r, err := reader.Read(data[bufLen:])
 		if err != nil {
 			if errors.Is(io.EOF, err) {
@@ -113,7 +155,7 @@ func parseRequestLine(data []byte) (*RequestLine, int, error) {
 	rl.RequestTarget = components[1]
 	rl.HttpVersion = strings.TrimPrefix(components[2], "HTTP/")
 
-	return &rl, i, nil
+	return &rl, i + len(crlf), nil
 }
 
 func isAllUpper(s string) bool {
