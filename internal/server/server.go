@@ -1,9 +1,7 @@
 package server
 
 import (
-	"bytes"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"sync/atomic"
@@ -18,12 +16,7 @@ type Server struct {
 	handler  Handler
 }
 
-type Handler func(w io.Writer, req *request.Request) *HandlerError
-
-type HandlerError struct {
-	StatusCode response.StatusCode
-	Message    string
-}
+type Handler func(w *response.Writer, req *request.Request)
 
 func Serve(port int, handler Handler) (*Server, error) {
 	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
@@ -63,25 +56,8 @@ func (s *Server) handle(conn net.Conn) {
 		return
 	}
 
-	var buf bytes.Buffer
-
-	handlerErr := s.handler(&buf, req)
-
-	if handlerErr != nil {
-		response.WriteStatusLine(conn, handlerErr.StatusCode)
-		body := []byte(handlerErr.Message)
-		headers := response.GetDefaultHeaders(len(body))
-		response.WriteHeaders(conn, headers)
-		conn.Write(body)
-
-		return
-	}
-
-	response.WriteStatusLine(conn, 200)
-	defHeaders := response.GetDefaultHeaders(0)
-	response.WriteHeaders(conn, defHeaders)
-	buf.WriteTo(conn)
-
+	w := response.NewWriter(conn)
+	s.handler(w, req)
 }
 
 func (s *Server) Close() error {

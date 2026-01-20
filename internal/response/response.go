@@ -1,6 +1,7 @@
 package response
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -15,6 +16,72 @@ const (
 	StatusCode400 StatusCode = 400
 	StatusCode500 StatusCode = 500
 )
+
+type Headers = headers.Headers
+
+type writerState int
+
+const (
+	writerStateStatusLine writerState = iota
+	writerStateHeaders
+	writerStateBody
+)
+
+type Writer struct {
+	w     io.Writer
+	state writerState
+}
+
+func NewWriter(w io.Writer) *Writer {
+	return &Writer{
+		w:     w,
+		state: writerStateStatusLine,
+	}
+}
+
+func (w *Writer) WriteStatusLine(statusCode StatusCode) error {
+	if w.state != writerStateStatusLine {
+		return errors.New("cannot write status line: already written")
+	}
+
+	err := WriteStatusLine(w.w, statusCode)
+	if err != nil {
+		return err
+	}
+
+	w.state = writerStateHeaders
+	return nil
+}
+
+func (w *Writer) WriteHeaders(headers Headers) error {
+	if w.state != writerStateHeaders {
+		if w.state == writerStateStatusLine {
+			return errors.New("cannot write headers: must write status line first")
+		}
+		return errors.New("cannot write headers: already written")
+	}
+
+	err := WriteHeaders(w.w, headers)
+	if err != nil {
+		return err
+	}
+
+	w.state = writerStateBody
+	return nil
+}
+
+func (w *Writer) WriteBody(p []byte) (int, error) {
+	if w.state != writerStateBody {
+		if w.state == writerStateStatusLine {
+			return 0, errors.New("cannot write body: must write status line first")
+		}
+		if w.state == writerStateHeaders {
+			return 0, errors.New("cannot write body: must write headers first")
+		}
+	}
+
+	return w.w.Write(p)
+}
 
 func WriteStatusLine(w io.Writer, statusCode StatusCode) error {
 	var reasonPhrase string
