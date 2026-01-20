@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"log"
 	"net/http"
@@ -81,13 +83,15 @@ func main() {
 			h.Set("Transfer-Encoding", "chunked")
 			h.Set("Content-Type", resp.Header.Get("Content-Type"))
 			h.Set("Connection", "close")
+			h.Set("Trailer", "X-Content-SHA256, X-Content-Length")
 			w.WriteHeaders(h)
 
+			var fullBody []byte
 			buf := make([]byte, 1024)
 			for {
 				n, err := resp.Body.Read(buf)
 				if n > 0 {
-					// fmt.Printf("Read %d bytes\n", n)
+					fullBody = append(fullBody, buf[:n]...)
 					w.WriteChunkedBody(buf[:n])
 				}
 				if err == io.EOF {
@@ -98,8 +102,12 @@ func main() {
 				}
 			}
 
-			// Write terminating chunk
-			w.WriteChunkedBodyDone()
+			// Calculate SHA256 hash and write trailers
+			hash := sha256.Sum256(fullBody)
+			trailers := headers.NewHeaders()
+			trailers.Set("X-Content-SHA256", hex.EncodeToString(hash[:]))
+			trailers.Set("X-Content-Length", strconv.Itoa(len(fullBody)))
+			w.WriteTrailers(trailers)
 			return
 		}
 

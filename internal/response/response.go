@@ -159,3 +159,24 @@ func (w *Writer) WriteChunkedBodyDone() (int, error) {
 	n, err := w.w.Write([]byte("0" + crlf + crlf))
 	return n, err
 }
+
+func (w *Writer) WriteTrailers(h headers.Headers) error {
+	if w.state != writerStateBody {
+		return errors.New("cannot write trailers: must be in body state")
+	}
+
+	_, err := w.w.Write([]byte("0" + crlf))
+	if err != nil {
+		return err
+	}
+
+	for key, val := range h {
+		_, err := fmt.Fprintf(w.w, "%s: %s\r\n", key, val)
+		if err != nil {
+			return err
+		}
+	}
+
+	_, err = w.w.Write([]byte(crlf))
+	return err
+}
