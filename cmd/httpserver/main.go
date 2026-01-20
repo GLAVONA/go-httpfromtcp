@@ -111,6 +111,26 @@ func main() {
 			return
 		}
 
+		if req.RequestLine.RequestTarget == "/video" {
+			file, err := os.ReadFile("assets/vim.mp4")
+			if err != nil {
+				w.WriteStatusLine(response.StatusCode500)
+				h := headers.NewHeaders()
+				h.Set("Content-Length", "0")
+				h.Set("Connection", "close")
+				w.WriteHeaders(h)
+				return
+			}
+			w.WriteStatusLine(response.StatusCode200)
+			h := headers.NewHeaders()
+			h.Set("Content-Type", "video/mp4")
+			h.Set("Content-Length", strconv.Itoa(len(file)))
+			h.Set("Connection", "close")
+			w.WriteHeaders(h)
+			w.WriteBody(file)
+			return
+		}
+
 		w.WriteStatusLine(response.StatusCode200)
 		body := []byte(`<html>
   <head>
