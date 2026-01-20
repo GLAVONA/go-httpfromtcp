@@ -20,6 +20,10 @@ const (
 type Headers = headers.Headers
 
 type writerState int
+type Writer struct {
+	w     io.Writer
+	state writerState
+}
 
 const (
 	writerStateStatusLine writerState = iota
@@ -27,10 +31,7 @@ const (
 	writerStateBody
 )
 
-type Writer struct {
-	w     io.Writer
-	state writerState
-}
+const crlf = "\r\n"
 
 func NewWriter(w io.Writer) *Writer {
 	return &Writer{
@@ -120,4 +121,41 @@ func WriteHeaders(w io.Writer, headers headers.Headers) error {
 	// Write the blank line that separates headers from body
 	_, err := fmt.Fprint(w, "\r\n")
 	return err
+}
+
+func (w *Writer) WriteChunkedBody(p []byte) (int, error) {
+	if w.state != writerStateBody {
+		if w.state == writerStateStatusLine {
+			return 0, errors.New("cannot write chunked body: must write status line first")
+		}
+		return 0, errors.New("cannot write chunked body: must write headers first")
+	}
+
+	_, err := fmt.Fprintf(w.w, "%x"+crlf, len(p))
+	if err != nil {
+		return 0, err
+	}
+
+	n, err := w.w.Write(p)
+	if err != nil {
+		return n, err
+	}
+
+	_, err = w.w.Write([]byte(crlf))
+	if err != nil {
+		return n, err
+	}
+
+	return n, nil
+}
+func (w *Writer) WriteChunkedBodyDone() (int, error) {
+	if w.state != writerStateBody {
+		if w.state == writerStateStatusLine {
+			return 0, errors.New("cannot write chunked body done: must write status line first")
+		}
+		return 0, errors.New("cannot write chunked body done: must write headers first")
+	}
+
+	n, err := w.w.Write([]byte("0" + crlf + crlf))
+	return n, err
 }

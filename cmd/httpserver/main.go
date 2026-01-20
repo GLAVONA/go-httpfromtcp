@@ -1,10 +1,13 @@
 package main
 
 import (
+	"io"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/glavona/httpfromtcp/internal/headers"
@@ -54,6 +57,49 @@ func main() {
 			h.Set("Connection", "close")
 			w.WriteHeaders(h)
 			w.WriteBody(body)
+			return
+		}
+
+		if strings.HasPrefix(req.RequestLine.RequestTarget, "/httpbin/") {
+			targetPath := strings.TrimPrefix(req.RequestLine.RequestTarget, "/httpbin")
+			targetURL := "https://httpbin.org" + targetPath
+
+			resp, err := http.Get(targetURL)
+			if err != nil {
+				w.WriteStatusLine(response.StatusCode500)
+				h := headers.NewHeaders()
+				h.Set("Content-Length", "0")
+				h.Set("Connection", "close")
+				w.WriteHeaders(h)
+				return
+			}
+			defer resp.Body.Close()
+
+			w.WriteStatusLine(response.StatusCode200)
+
+			h := headers.NewHeaders()
+			h.Set("Transfer-Encoding", "chunked")
+			h.Set("Content-Type", resp.Header.Get("Content-Type"))
+			h.Set("Connection", "close")
+			w.WriteHeaders(h)
+
+			buf := make([]byte, 1024)
+			for {
+				n, err := resp.Body.Read(buf)
+				if n > 0 {
+					// fmt.Printf("Read %d bytes\n", n)
+					w.WriteChunkedBody(buf[:n])
+				}
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					break
+				}
+			}
+
+			// Write terminating chunk
+			w.WriteChunkedBodyDone()
 			return
 		}
 
